@@ -6201,6 +6201,7 @@ static bool tbv_rx_deliver_reorder_write_locked(struct tbv_state *state,
 		wc.port_num = 1;
 		if (status == IB_WC_SUCCESS) {
 			wc.wc_flags = IB_WC_WITH_IMM;
+			wc.byte_len = msg->total_len;
 			wc.ex.imm_data = cpu_to_be32(msg->imm_data);
 		}
 		if (tbv_cq_push(recv_cq, &wc)) {
@@ -7013,6 +7014,7 @@ static int tbv_rx_finish_write_locked(struct tbv_state *state,
 		wc.port_num = 1;
 		if (status == IB_WC_SUCCESS) {
 			wc.wc_flags = IB_WC_WITH_IMM;
+			wc.byte_len = wrx->received;
 			wc.ex.imm_data = cpu_to_be32(wrx->imm_data);
 		}
 		if (tbv_cq_push(recv_cq, &wc)) {

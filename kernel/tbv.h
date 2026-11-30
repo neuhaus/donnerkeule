@@ -176,6 +176,10 @@ struct tbv_path {
 	struct list_head tx_zcopy_queue;
 	struct list_head tx_zcopy_inflight;
 	struct delayed_work tx_poll_work;
+	spinlock_t rx_progress_lock;
+	struct delayed_work rx_progress_work;
+	bool rx_progress_use;
+	bool rx_progress_enabled;
 	struct delayed_work rx_supp_poll_work;
 	/*
 	 * Blocks of native sends whose frames this path still has to build
@@ -524,6 +528,7 @@ void tbv_path_kick_tx(struct tbv_path *path);
 void tbv_path_cancel_data_done_ctx(struct tbv_path *path,
 				   tbv_path_tx_done_fn done, void *done_ctx);
 void tbv_path_cancel_data_owner_ctx(struct tbv_path *path, void *owner_ctx);
+void tbv_native_rx_progress_debugfs_show(struct seq_file *s);
 void tbv_path_destroy(struct tbv_path *path, struct tb_xdomain *xd);
 
 int tbv_native_validate_config(const struct tbv_cfg_link *link);

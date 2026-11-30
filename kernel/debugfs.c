@@ -26,6 +26,7 @@ static int tbv_debugfs_summary_show(struct seq_file *s, void *unused)
 {
 	struct tbv_state *state = s->private;
 
+	tbv_native_rx_progress_debugfs_show(s);
 	seq_puts(s, "profile: linux_perf\n");
 	seq_puts(s, "native_enabled: 1\n");
 	seq_puts(s, "rc_supported: 1\n");

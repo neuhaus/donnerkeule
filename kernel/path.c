@@ -4,6 +4,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/jiffies.h>
 #include <linux/module.h>
+#include <linux/seq_file.h>
 #include <linux/slab.h>
 #include <linux/string.h>
 #include <linux/thunderbolt.h>
@@ -305,6 +306,103 @@ static void tbv_path_queue_tx_poll(struct tbv_path *path, unsigned long delay)
 	tbv_path_queue_delayed_work(path, &path->tx_poll_work, delay);
 }
 
+/*
+ * With start_poll set, the stock NHI masks interrupts and leaves live RX
+ * callbacks to this consumer. The IRQ and the timed liveness recheck queue
+ * the same work item so frame callbacks run in ring order.
+ */
+static bool native_rx_progress;
+static uint native_rx_recheck_ms = 1;
+static atomic64_t native_rx_progress_irqs, native_rx_progress_runs;
+static atomic64_t native_rx_progress_frames, native_rx_progress_empty;
+static atomic64_t native_rx_progress_budget;
+module_param(native_rx_progress, bool, 0444);
+MODULE_PARM_DESC(native_rx_progress,
+		 "Use a serialized polling consumer for native host RX (default off)");
+module_param(native_rx_recheck_ms, uint, 0444);
+MODULE_PARM_DESC(native_rx_recheck_ms,
+		 "Native RX recheck in ms (1..1000); 0 uses IRQ-only progress");
+
+void tbv_native_rx_progress_debugfs_show(struct seq_file *s)
+{
+	seq_printf(s, "native_rx_progress: %u\n", native_rx_progress);
+	seq_printf(s, "native_rx_recheck_ms: %u\n", native_rx_recheck_ms);
+	seq_printf(s, "native_rx_progress_irqs: %lld\n", atomic64_read(&native_rx_progress_irqs));
+	seq_printf(s, "native_rx_progress_runs: %lld\n", atomic64_read(&native_rx_progress_runs));
+	seq_printf(s, "native_rx_progress_frames: %lld\n", atomic64_read(&native_rx_progress_frames));
+	seq_printf(s, "native_rx_progress_empty: %lld\n", atomic64_read(&native_rx_progress_empty));
+	seq_printf(s, "native_rx_progress_budget: %lld\n", atomic64_read(&native_rx_progress_budget));
+}
+
+#define TBV_RX_PROGRESS_BUDGET 256
+
+static void tbv_path_rx_progress_queue(struct tbv_path *path,
+				      unsigned long delay, bool urgent)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&path->rx_progress_lock, flags);
+	if (path->rx_progress_enabled) {
+		if (urgent)
+			mod_delayed_work(system_unbound_wq, &path->rx_progress_work, delay);
+		else
+			queue_delayed_work(system_unbound_wq, &path->rx_progress_work, delay);
+	}
+	spin_unlock_irqrestore(&path->rx_progress_lock, flags);
+}
+
+static void tbv_path_rx_start_poll(void *data)
+{
+	atomic64_inc(&native_rx_progress_irqs);
+	tbv_path_rx_progress_queue(data, 0, true);
+}
+
+static void tbv_path_rx_progress_work(struct work_struct *work)
+{
+	struct tbv_path *path = container_of(to_delayed_work(work),
+					   struct tbv_path, rx_progress_work);
+	unsigned int completed = 0;
+
+	if (!READ_ONCE(path->rx_progress_enabled))
+		return;
+	atomic64_inc(&native_rx_progress_runs);
+
+	while (completed < TBV_RX_PROGRESS_BUDGET &&
+	       READ_ONCE(path->rx_progress_enabled)) {
+		struct ring_frame *frame = path->ring_ops->poll(path->rx_ring);
+
+		if (!frame)
+			break;
+		if (frame->callback)
+			frame->callback(path->rx_ring, frame, false);
+		completed++;
+	}
+	atomic64_add(completed, &native_rx_progress_frames);
+	if (!completed)
+		atomic64_inc(&native_rx_progress_empty);
+	if (!READ_ONCE(path->rx_progress_enabled))
+		return;
+	if (completed == TBV_RX_PROGRESS_BUDGET) {
+		atomic64_inc(&native_rx_progress_budget);
+		tbv_path_rx_progress_queue(path, 0, true);
+		return;
+	}
+	tb_ring_poll_complete(path->rx_ring);
+	if (native_rx_recheck_ms)
+		tbv_path_rx_progress_queue(path,
+				msecs_to_jiffies(native_rx_recheck_ms), false);
+}
+
+static void tbv_path_rx_progress_disable(struct tbv_path *path)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&path->rx_progress_lock, flags);
+	WRITE_ONCE(path->rx_progress_enabled, false);
+	spin_unlock_irqrestore(&path->rx_progress_lock, flags);
+	cancel_delayed_work_sync(&path->rx_progress_work);
+}
+
 static void tbv_path_queue_rx_supp_poll(struct tbv_path *path,
 					unsigned long delay)
 {
@@ -586,6 +684,8 @@ void tbv_path_init(struct tbv_path *path,
 	INIT_LIST_HEAD(&path->tx_zcopy_queue);
 	INIT_LIST_HEAD(&path->tx_zcopy_inflight);
 	INIT_DELAYED_WORK(&path->tx_poll_work, tbv_path_tx_poll_work);
+	spin_lock_init(&path->rx_progress_lock);
+	INIT_DELAYED_WORK(&path->rx_progress_work, tbv_path_rx_progress_work);
 	INIT_DELAYED_WORK(&path->rx_supp_poll_work,
 			  tbv_path_rx_supp_poll_work);
 	atomic_set(&path->tx_inflight, 0);
@@ -1432,12 +1532,19 @@ int tbv_path_alloc_rings(struct tbv_path *path, struct tb_xdomain *xd,
 	path->tx_poll_enabled = tbv_path_progress_poll_enabled(path);
 	/* RX completion stays single-sourced; only TX is polled for progress. */
 	path->rx_supp_poll_enabled = false;
+	path->rx_progress_use = native_rx_progress && xd &&
+		path->ring_ops == &tbv_hw_ring_ops && !tbv_dmabuf_verbs_enabled();
+	if (path->rx_progress_use && native_rx_recheck_ms > 1000) {
+		ret = -EINVAL;
+		goto err_out_hop;
+	}
 	path->rx_ring = path->ring_ops->alloc_rx(xd ? xd->tb->nhi : NULL, rx_hop,
 						 path->cfg.rx_ring_size,
 						 path->cfg.rx_flags, e2e_tx_hop,
 						 path->cfg.sof_mask,
 						 path->cfg.eof_mask,
-						 NULL, NULL);
+						 path->rx_progress_use ? tbv_path_rx_start_poll : NULL,
+						 path->rx_progress_use ? path : NULL);
 	if (!path->rx_ring) {
 		ret = -ENOMEM;
 		goto err_out_hop;
@@ -1501,17 +1608,23 @@ int tbv_path_start_rings(struct tbv_path *path)
 	if (path->state != TBV_PATH_RING_ALLOCATED)
 		return -EINVAL;
 
+	if (path->rx_progress_use)
+		WRITE_ONCE(path->rx_progress_enabled, true);
 	path->ring_ops->start(path->tx_ring);
 	path->ring_ops->start(path->rx_ring);
 	path->state = TBV_PATH_RING_STARTED;
 	for (i = 0; i < path->rx_frame_count; i++) {
 		ret = tbv_path_post_rx_frame(&path->rx_frames[i]);
 		if (ret) {
+			tbv_path_rx_progress_disable(path);
 			pr_warn("post RX frame %u/%u failed ret=%d\n", i,
 				path->rx_frame_count, ret);
 			return ret;
 		}
 	}
+	if (path->rx_progress_use && native_rx_recheck_ms)
+		tbv_path_rx_progress_queue(path,
+				msecs_to_jiffies(native_rx_recheck_ms), false);
 	return 0;
 }
 
@@ -2883,6 +2996,7 @@ void tbv_path_destroy(struct tbv_path *path, struct tb_xdomain *xd)
 	cancel_delayed_work_sync(&path->build_work);
 	cancel_delayed_work_sync(&path->tx_poll_work);
 	cancel_delayed_work_sync(&path->rx_supp_poll_work);
+	tbv_path_rx_progress_disable(path);
 
 	if (tunnel_enabled && xd) {
 		int ret = tbv_path_disable_tunnel(path, xd);

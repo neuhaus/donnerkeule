@@ -27,9 +27,10 @@ from 9.8 to about 26 Gb/s; see [Results](#results).
 The module talks to the system management unit (SMU) through the mailbox the
 BIOS uses. It sends a test message first and stops if the answer is not the
 expected one, but a wrong message to the SMU can hang the machine until a power
-cycle. The router instance numbers come from the AXB35-02's BIOS. The script
-refuses other boards unless `USB4_H2H_ANY_BOARD=1` is set, and on other boards
-they are unverified. A reboot clears the setting; nothing is written to flash.
+cycle. The router instance numbers come from the AXB35-02's BIOS; the GMKtec
+EVO-X2 accepts them too ([Results](#results)). The script refuses other boards
+unless `USB4_H2H_ANY_BOARD=1` is set, and on other boards they are unverified.
+A reboot clears the setting; nothing is written to flash.
 
 ## Install (DKMS + boot service)
 
@@ -94,4 +95,5 @@ compare within the table, not with the sweep below.
 
 ## Results
 
-[bench/results/2026-11-22-usb4-h2h.md](../../bench/results/2026-11-22-usb4-h2h.md).
+AXB35-02 (Bosgame M5), RDMA: [bench/results/2026-11-22-usb4-h2h.md](../../bench/results/2026-11-22-usb4-h2h.md).
+GMKtec EVO-X2, TCP: [bench/results/2026-12-23-evo-x2-usb4-h2h.md](../../bench/results/2026-12-23-evo-x2-usb4-h2h.md).

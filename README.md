@@ -54,7 +54,7 @@ On Strix Halo hosts, `tools/install-strix-halo.sh` does this step and also
 installs the patched `thunderbolt` driver
 ([tools/thunderbolt-ringfix](tools/thunderbolt-ringfix/README.md): fixes ~75 ms
 stalls and a use-after-free that are not in mainline yet) and, on the
-Sixunited AXB35-02 (Bosgame M5), the USB4 host-to-host setting
+Sixunited AXB35-02 (Bosgame M5, GMKtec EVO-X2), the USB4 host-to-host setting
 ([tools/usb4-h2h](tools/usb4-h2h/README.md)). Run it on both hosts, then
 continue with step 3 and reboot:
 
@@ -173,7 +173,7 @@ Enhancement" is off, which caps each USB4 DMA path at about 10 Gb/s.
 the SMU at runtime and restarts the USB4 routers, as a DKMS module plus a boot
 service. It lifts DMA-BUF mode from ~39 to ~61–65 Gb/s and RDMA READ from ~10
 to ~26 Gb/s. Read the risk section there first: it talks to the SMU, and it is
-verified only on the AXB35-02. Apply it on both hosts.
+verified only on the AXB35-02 and the GMKtec EVO-X2. Apply it on both hosts.
 
 ---
 

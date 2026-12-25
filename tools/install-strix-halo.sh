@@ -6,7 +6,7 @@
 #   1. thunderbolt_ibverbs from this repository (make dkms-add/-build/-install)
 #   2. thunderbolt-ringfix: the in-tree thunderbolt.ko with two fixes that are not
 #      upstream yet (tools/thunderbolt-ringfix; downloads the kernel's sources)
-#   3. USB4 H2H (tools/usb4-h2h): only on the Sixunited AXB35-02 board (Bosgame M5);
+#   3. USB4 H2H (tools/usb4-h2h): only on the Sixunited AXB35-02 board (Bosgame M5, GMKtec EVO-X2);
 #      installs the module, /usr/local/sbin/usb4-h2h and usb4-h2h.service (enabled),
 #      after the SMU answers its test message
 #
@@ -47,8 +47,10 @@ fi
 if [ "$h2h" = 1 ]; then
   step "USB4 H2H"
   board=$(cat /sys/class/dmi/id/board_name 2>/dev/null || true)
-  if [ "$board" != AXB35-02 ]; then
-    echo "board '$board' is not AXB35-02: skipped (tools/usb4-h2h/README.md)"
+  product=$(cat /sys/class/dmi/id/product_name 2>/dev/null || true)
+  case "$board/$product" in AXB35-02/*|GMKtec/EVO-X2|GMKtec/NucBox_EVO-X2) known=1 ;; *) known=0 ;; esac
+  if [ "$known" = 0 ]; then
+    echo "board '$board' ($product) is not verified: skipped (tools/usb4-h2h/README.md)"
   else
     t=$repo/tools/usb4-h2h
     hver=$(awk -F '"' '/^PACKAGE_VERSION=/ { print $2; exit }' "$t/dkms.conf")

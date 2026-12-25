@@ -10,6 +10,7 @@ evidence there.
 
 | Date | Report | Subject |
 | --- | --- | --- |
+| 2026-12-23 | [evo-x2-usb4-h2h](2026-12-23-evo-x2-usb4-h2h.md) | USB4 H2H setting on two GMKtec EVO-X2, TCP |
 | 2026-10-25 | [donnerkeule-merge](2026-10-25-donnerkeule-merge.md) | Donnerkeule fork changes on the Sixunited AXB35 |
 | 2026-10-18 | [verbs-loss](2026-10-18-verbs-loss.md) | Loss and reconnect qualification of direct GPU verbs with SEND credits |
 | 2026-10-16 | [verbs-credits](2026-10-16-verbs-credits.md) | Pre-armed SEND credits for direct GPU verbs |

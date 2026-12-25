@@ -20,11 +20,16 @@ KO=${2:-${USB4_H2H_KO:-}}
 die() { echo "usb4-h2h: $*" >&2; exit 2; }
 
 # The SMU router instances in bos_usb4h2h.c (0x1500003 / 0x1700003) were taken from
-# the BIOS of the Sixunited AXB35-02 board (Bosgame M5). Other Strix Halo boards are
-# unverified: set USB4_H2H_ANY_BOARD=1 to try anyway.
-board=$(cat /sys/class/dmi/id/board_name 2>/dev/null || true)
-[ "$board" = AXB35-02 ] || [ "${USB4_H2H_ANY_BOARD:-0}" = 1 ] ||
-  die "board '$board' is not AXB35-02 (set USB4_H2H_ANY_BOARD=1 to override)"
+# the BIOS of the Sixunited AXB35-02 board (Bosgame M5). GMKtec's EVO-X2 is an
+# AXB35 with its own DMI names, and both routers accept the message there too. Other
+# Strix Halo boards are unverified: set USB4_H2H_ANY_BOARD=1 to try anyway.
+dmi() { cat "/sys/class/dmi/id/$1" 2>/dev/null || true; }
+board=$(dmi board_name)
+case "$board/$(dmi product_name)" in
+  AXB35-02/*|GMKtec/EVO-X2|GMKtec/NucBox_EVO-X2) ;;
+  *) [ "${USB4_H2H_ANY_BOARD:-0}" = 1 ] ||
+       die "board '$board' ($(dmi product_name)) is not verified (set USB4_H2H_ANY_BOARD=1 to override)" ;;
+esac
 
 # Strix Halo USB4 host routers: AMD 1022:158d (domain 0) and 1022:158e (domain 1).
 nhis() {
